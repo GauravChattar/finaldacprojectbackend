@@ -23,16 +23,19 @@ public class DriverService {
     private final BookingService bookingService; // To reuse re-assignment logic
     private final TripDetailDao tripDetailDao;
     private final SettlementDao settlementDao;
+    private final CompanyBankDao companyBankDao;
 
     public DriverService(BookingDao bookingDao, DriverDao driverDao, 
                          VehicleDao vehicleDao, BookingService bookingService,
-                         TripDetailDao tripDetailDao, SettlementDao settlementDao) {
+                         TripDetailDao tripDetailDao, SettlementDao settlementDao,
+                         CompanyBankDao companyBankDao) {
         this.bookingDao = bookingDao;
         this.driverDao = driverDao;
         this.vehicleDao = vehicleDao;
         this.bookingService = bookingService;
         this.tripDetailDao = tripDetailDao;
         this.settlementDao = settlementDao;
+        this.companyBankDao = companyBankDao;
     }
 
     // DASHBOARD: See assigned booking
@@ -213,38 +216,42 @@ public class DriverService {
     
     //handle the internal settlement
     private void calculateInternalSettlement(Booking booking) {
+    	
     	//code later
-    	
-    	
-    	// The revenue we split is the Final Price (Base + Extra KM + Time Surcharge)
-        // We typically don't split the Tax or Additional Charges (Tolls) with the driver
+        // 1. Calculate the Breakage
         BigDecimal revenueToSplit = booking.getFinalPrice();
-
-        // 1. Calculate the 70/20/10 Breakage
         BigDecimal driverShare = revenueToSplit.multiply(new BigDecimal("0.70"));
         BigDecimal companyProfit = revenueToSplit.multiply(new BigDecimal("0.20"));
         BigDecimal maintenanceShare = revenueToSplit.multiply(new BigDecimal("0.10"));
 
-        // 2. Create the Settlement Entity
+        // 2. Create and Save Settlement (Audit Record)
         Settlement settlement = Settlement.builder()
                 .booking(booking)
-                .totalRevenue(booking.getTotalAmount()) // The full amount paid by user
+                .totalRevenue(booking.getTotalAmount())
                 .driverShare(driverShare)
                 .companyProfit(companyProfit)
                 .maintenanceShare(maintenanceShare)
                 .build();
-
-        // 3. Persist to Database
         settlementDao.save(settlement);
 
-        // 4. Update Driver's total earnings (Mental note for next step)
-        // Update the Driver Entity (Trip count + Earnings)
-        updateDriverStats(booking.getDriver(), driverShare);
-    	
-    	
+        // 3. Update Driver Stats (Trip Count + Earnings)
+        Driver driver = booking.getDriver();
+        driver.setTotalTrips(driver.getTotalTrips() + 1);
+        driver.setTotalEarnings(driver.getTotalEarnings().add(driverShare));
+        driverDao.save(driver);
+
+        // 4. Update Company Bank (The Analysis Ledger)
+        CompanyBank bank = companyBankDao.getMasterBank();
+        bank.setTotalCompanyProfit(bank.getTotalCompanyProfit().add(companyProfit));
+        bank.setTotalMaintenanceFund(bank.getTotalMaintenanceFund().add(maintenanceShare));
+        bank.setLifetimeRevenue(bank.getLifetimeRevenue().add(booking.getTotalAmount()));
+        companyBankDao.save(bank);
     }
     
     
+    /*
+     * 
+     * this was the helper method
     //to update the driver object
     private void updateDriverStats(Driver driver, BigDecimal driverShare) {
         // 1. Increment total trips
@@ -258,6 +265,7 @@ public class DriverService {
         driverDao.save(driver);
     }
     
+    */
     
     private BookingDTO mapToDTO(Booking b) {
         return new BookingDTO(
