@@ -48,6 +48,8 @@ public class SecurityConfig {
                 
                 // Protected endpoints
                 .requestMatchers("/api/bookings/**").authenticated()
+                .requestMatchers("/api/users/**").authenticated()	//added later
+                .requestMatchers("/api/drivers/**").authenticated()  //added later
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 
                 // Everything else requires a valid JWT
